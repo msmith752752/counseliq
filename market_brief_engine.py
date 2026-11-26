@@ -1,10 +1,12 @@
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 
 from sec_engine import get_sec_filing_summary
 from ai_engine import generate_executive_brief
 from quiet_signals_engine import build_quiet_signals
 from executive_risk_engine import calculate_executive_risk_score
 from institutional_positioning_engine import build_institutional_positioning_intelligence
+from convergence_engine import build_convergence
 
 
 DEFAULT_BRIEF_TICKERS = ["AAPL", "NVDA", "MSFT", "JPM", "AMZN"]
@@ -96,6 +98,31 @@ def _safe_get_company_intelligence(ticker: str):
         }
 
 
+def _attach_convergence(brief: dict) -> None:
+    """Adds a compact convergence result to one company brief (in place)."""
+    if brief.get("status") != "ok":
+        return
+    try:
+        narrative = {
+            "executive_risk_level": brief.get("executive_risk_level"),
+            "executive_risk_score": brief.get("executive_risk_score"),
+            "quiet_signal_level": brief.get("quiet_signal_level"),
+            "leadership_signal_label": brief.get("leadership_signal_label"),
+        }
+        c = build_convergence(brief["ticker"], narrative)
+        brief["convergence"] = {
+            "status": c.get("status"),
+            "convergence_status": c.get("convergence_status"),
+            "convergence_score": c.get("convergence_score"),
+            "setup": c.get("setup"),
+            "narrative_direction": (c.get("narrative") or {}).get("direction"),
+            "flow_direction": (c.get("flow") or {}).get("direction"),
+            "days_to_earnings": c.get("days_to_earnings"),
+        }
+    except Exception as error:
+        brief["convergence"] = {"status": "error", "error": str(error)}
+
+
 def generate_market_brief(tickers=None):
     current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -111,6 +138,10 @@ def generate_market_brief(tickers=None):
         key=lambda item: item.get("executive_risk_score", 0),
         reverse=True,
     )
+
+    # Signal convergence for each ticker (options data fetched in parallel)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(_attach_convergence, ranked_company_briefs))
 
     top_risk = ranked_company_briefs[0] if ranked_company_briefs else None
 

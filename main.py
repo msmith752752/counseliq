@@ -11,6 +11,7 @@ from executive_risk_engine import calculate_executive_risk_score
 from market_brief_engine import generate_market_brief
 from stock_analysis_engine import build_stock_analysis
 from options_signals_engine import build_options_signals
+from convergence_engine import build_convergence, narrative_from_parts
 
 app = FastAPI(
     title="CounselIQ API",
@@ -41,6 +42,8 @@ def home():
             "/brief/{ticker}",
             "/market-brief",
             "/stock/{ticker}",
+            "/options/{ticker}",
+            "/convergence/{ticker}",
         ],
     }
 
@@ -71,8 +74,20 @@ def get_company_brief(ticker: str):
         quiet_signal_data,
     )
 
+    # Signal convergence (filings vs. options flow) — never let it break the brief
+    try:
+        convergence = build_convergence(
+            ticker,
+            narrative_from_parts(ai_brief, quiet_signal_data, executive_risk),
+        )
+    except Exception as e:
+        convergence = {"status": "error", "error": str(e)}
+
     return {
         "ticker": ticker.upper(),
+
+        # Signal Convergence
+        "convergence": convergence,
 
         # Executive intelligence
         "executive_summary": ai_brief["executive_summary"],
@@ -129,3 +144,8 @@ def get_stock_analysis(ticker: str):
 @app.get("/options/{ticker}")
 def get_options_signals(ticker: str):
     return build_options_signals(ticker)
+
+
+@app.get("/convergence/{ticker}")
+def get_signal_convergence(ticker: str):
+    return build_convergence(ticker)
