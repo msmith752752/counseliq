@@ -17,12 +17,16 @@ def _safe(val, default=None):
 def _fmt_large(val):
     try:
         val = float(val)
-        if val >= 1_000_000_000:
-            return f"${val / 1_000_000_000:.2f}B"
-        elif val >= 1_000_000:
-            return f"${val / 1_000_000:.2f}M"
+        sign = "-" if val < 0 else ""
+        a = abs(val)
+        if a >= 1_000_000_000_000:
+            return f"{sign}${a / 1_000_000_000_000:.2f}T"
+        if a >= 1_000_000_000:
+            return f"{sign}${a / 1_000_000_000:.2f}B"
+        elif a >= 1_000_000:
+            return f"{sign}${a / 1_000_000:.2f}M"
         else:
-            return f"${val:,.0f}"
+            return f"{sign}${a:,.0f}"
     except Exception:
         return "N/A"
 

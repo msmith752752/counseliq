@@ -165,11 +165,10 @@ def generate_executive_brief(ticker: str, sec_data: dict):
     )
 
     counseliq_interpretation = (
-        "CounselIQ is evolving from an SEC filing summarizer into a corporate behavioral intelligence engine. "
-        "The platform is designed to identify behind-the-scenes changes in leadership tone, risk disclosure, "
-        "confidence language, liquidity language, legal exposure, and strategic positioning. "
-        "The goal is not to replace investment judgment, but to surface hidden corporate signals that may help "
-        "explain or anticipate stock and options movement before they become obvious in headlines."
+        "CounselIQ reads a company's SEC filings for behind-the-scenes changes in leadership tone, "
+        "risk disclosure, confidence and liquidity language, legal exposure, and strategic positioning. "
+        "These signals don't replace investment judgment. They surface shifts that can help explain, "
+        "or come before, stock and options moves, often before they reach the headlines."
     )
 
     return {
