@@ -130,8 +130,31 @@ def build_options_signals(ticker: str) -> dict:
                 else:
                     moneyness = f"ATM ({diff_pct:+.1f}%)"
 
+            bid = _safe(row.get("bid"))
+            ask = _safe(row.get("ask"))
+            # Use the mid of bid/ask when both exist, else the last trade.
+            premium = (bid + ask) / 2 if bid and ask else last
+            days_left = None
+            try:
+                from datetime import date
+                days_left = (date.fromisoformat(str(exp)[:10]) - date.today()).days
+            except Exception:
+                pass
+
             top_contracts.append({
                 "type": "CALL",
+                "contract_symbol": row.get("contractSymbol", ""),
+                "strike_value": strike,
+                "last_price_value": last,
+                "bid": bid,
+                "ask": ask,
+                "premium": round(premium, 2) if premium else None,
+                "cost_per_contract": round(premium * 100, 2) if premium else None,
+                "breakeven": round(strike + premium, 2) if strike and premium else None,
+                "days_to_expiration": days_left,
+                "implied_volatility_pct": round(iv * 100, 1) if iv else None,
+                "underlying_price": current_price,
+                "strike_vs_price_pct": round((strike - current_price) / current_price * 100, 1) if strike and current_price else None,
                 "strike": _fmt(strike),
                 "expiration": exp,
                 "moneyness": moneyness,

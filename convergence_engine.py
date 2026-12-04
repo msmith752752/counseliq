@@ -149,6 +149,47 @@ def _days_to_earnings(earnings_date):
         return None
 
 
+# ── Plain-English verdict ───────────────────────────────────────────────────
+
+def plain_verdict(n_dir, f_dir):
+    """Returns (lean, verdict, what_would_confirm) in everyday language.
+
+    `lean` is deliberately not "Calls"/"Puts": it describes what the data
+    leans toward, not a trade to make.
+    """
+    if n_dir == f_dir == "Bullish":
+        return ("Bullish lean",
+                "Filings and options both lean bullish.",
+                "Watch for put buying to pick up or the filings to turn cautious.")
+    if n_dir == f_dir == "Bearish":
+        return ("Bearish lean",
+                "Filings turned cautious and options traders agree.",
+                "Watch for call buying to return or the filings to steady.")
+    if n_dir != "Neutral" and f_dir != "Neutral":
+        return ("Mixed",
+                f"Filings lean {n_dir.lower()}, but options traders lean {f_dir.lower()}.",
+                "One side changing direction would settle it.")
+    if n_dir == "Bearish":
+        return ("Watch",
+                "Filings turned cautious. Options traders haven't followed yet.",
+                "Put buying picks up, or puts start costing more than calls.")
+    if n_dir == "Bullish":
+        return ("Watch",
+                "Filings got more confident. Options traders haven't followed yet.",
+                "Call buying picks up, or calls start costing more than puts.")
+    if f_dir == "Bullish":
+        return ("Watch",
+                "Options traders lean bullish. The filings haven't confirmed it.",
+                "A filing with more confident language or less risk language.")
+    if f_dir == "Bearish":
+        return ("Watch",
+                "Options traders lean bearish. The filings haven't confirmed it.",
+                "A filing with more risk or debt language.")
+    return ("No clear signal",
+            "No strong lean in the filings or the options right now.",
+            "A new filing or a shift in options flow.")
+
+
 # ── Combine ──────────────────────────────────────────────────────────────────
 
 def score_convergence(narrative, options, stock=None):
@@ -219,7 +260,12 @@ def score_convergence(narrative, options, stock=None):
             "Size small: assume the premium can go to zero.",
         ]
 
+    lean, verdict, confirm = plain_verdict(n_dir, f_dir)
+
     return {
+        "lean": lean,
+        "verdict": verdict,
+        "what_would_confirm": confirm,
         "convergence_status": status,
         "convergence_score": int(score),
         "setup": setup,

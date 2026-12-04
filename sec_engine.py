@@ -1,3 +1,4 @@
+import re
 import requests
 
 from filing_parser import (
@@ -123,6 +124,50 @@ def get_recent_sec_filings(cik: str, limit: int = 80):
     return filings
 
 
+def _rows_from_columns(block: dict, limit: int = 100000):
+    rows = []
+    for i in range(min(limit, len(block.get("form", [])))):
+        rows.append({
+            "form": block["form"][i],
+            "filing_date": block["filingDate"][i],
+            "report_date": block["reportDate"][i],
+            "accession_number": block["accessionNumber"][i],
+            "primary_document": block["primaryDocument"][i],
+        })
+    return rows
+
+
+def get_older_periodic_filings(cik: str, needed: int = 2, max_pages: int = 8):
+    """
+    Very active filers (big banks) can push their last 10-Q out of the SEC's
+    'recent' list with thousands of bond documents. The SEC keeps older
+    filings on extra pages; read up to `max_pages` of them for 10-Q / 10-K.
+    """
+    url = f"https://data.sec.gov/submissions/CIK{cik}.json"
+    response = requests.get(url, headers=SEC_HEADERS, timeout=10)
+    response.raise_for_status()
+    pages = response.json().get("filings", {}).get("files", [])
+    # The SEC doesn't list these pages newest-first: sort by their end date.
+    pages = sorted(pages, key=lambda p: p.get("filingTo", ""), reverse=True)
+
+    found = []
+    for page in pages[:max_pages]:
+        name = page.get("name")
+        if not name:
+            continue
+        page_response = requests.get(
+            f"https://data.sec.gov/submissions/{name}", headers=SEC_HEADERS, timeout=15
+        )
+        page_response.raise_for_status()
+        for row in _rows_from_columns(page_response.json()):
+            if row["form"] in COMPARABLE_FORMS:
+                found.append(row)
+        if len(found) >= needed:
+            break
+    found.sort(key=lambda f: f.get("filing_date", ""), reverse=True)
+    return found
+
+
 def get_comparable_periodic_filings(filings: list):
     comparable = []
 
@@ -225,6 +270,138 @@ def detect_new_keywords(current_text: str, previous_text: str, keywords: list):
     return new_terms
 
 
+LEGAL_KEYWORDS = [
+    "subpoena",
+    "plaintiffs",
+    "lawsuit",
+    "class action",
+    "court",
+    "settlement",
+    "penalty",
+    "penalties",
+    "fine",
+    "sanction",
+    "enforcement",
+    "consent order",
+    "investigation",
+    "litigation",
+]
+
+EVIDENCE_PENALTIES = {
+    "immaterial": 6,
+    "not material": 6,
+    "not expected to have a material": 8,
+    "not have a material adverse effect": 12,
+}
+
+EVIDENCE_WEIGHTS = {
+    "going concern": 10,
+    "subpoena": 8,
+    "consent order": 8,
+    "class action": 6,
+    "plaintiffs": 5,
+    "lawsuit": 5,
+    "court": 4,
+    "settlement": 4,
+    "penalty": 4,
+    "penalties": 4,
+    "sanction": 4,
+    "enforcement": 4,
+    "investigation": 8,
+    "material adverse": 6,
+    "litigation": 6,
+    "regulatory": 6,
+    "impairment": 5,
+    "refinancing": 4,
+    "credit facility": 3,
+    "borrowings": 3,
+    "convertible": 3,
+    "share repurchase": 3,
+    "dividend": 2,
+}
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z\u201c\"])")
+
+
+_MONTHS = re.compile(
+    r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\b"
+)
+
+
+def _normalize_sentence(sentence: str):
+    s = sentence.lower()
+    s = re.sub(r"\d", "#", s)          # numbers change every quarter
+    s = _MONTHS.sub("month", s)        # so do the months in "As of June 30"
+    s = re.sub(r"[^a-z#]+", " ", s)
+    return s.strip()
+
+
+def _shingles(normalized: str, size: int = 5):
+    words = normalized.split()
+    return {" ".join(words[i:i + size]) for i in range(max(1, len(words) - size + 1))}
+
+
+def _sentences(text: str):
+    for line in text.split("\n"):
+        line = " ".join(line.split())
+        if len(line) < 60:
+            continue
+        for sentence in _SENTENCE_SPLIT.split(line):
+            sentence = sentence.strip()
+            complete = re.search(r"[.!?][\"\u201d\u2019)]?$", sentence)
+            starts_well = re.match(r"[A-Z\"\u201c]", sentence)
+            if complete and starts_well and 80 <= len(sentence) <= 450 and len(sentence.split()) >= 12:
+                if sum(c.isdigit() for c in sentence) <= len(sentence) * 0.08:
+                    yield sentence
+
+
+def extract_new_sentences(current_text: str, previous_text: str, max_items: int = 3, min_score: int = 5):
+    """
+    Sentences in the latest filing that were not in the prior comparable one,
+    limited to risk, debt/liquidity and capital-allocation language. These are
+    the evidence shown to users: what the company actually added.
+    """
+    # A sentence counts as new only if most of its wording is new: reworded
+    # boilerplate ("As of June 30..." becoming "As of September 30...") is not.
+    previous_shingles = set()
+    for prev_sentence in _sentences(previous_text):
+        previous_shingles |= _shingles(_normalize_sentence(prev_sentence))
+    categories = [
+        ("Legal", LEGAL_KEYWORDS),
+        ("Risk", RISK_KEYWORDS),
+        ("Debt & liquidity", LIQUIDITY_DEBT_KEYWORDS),
+        ("Capital allocation", CAPITAL_ALLOCATION_KEYWORDS),
+    ]
+    found = []
+    seen = set()
+    for sentence in _sentences(current_text):
+        norm = _normalize_sentence(sentence)
+        if norm[:80] in seen:
+            continue
+        grams = _shingles(norm)
+        unseen = sum(1 for g in grams if g not in previous_shingles)
+        if unseen / len(grams) < 0.6:
+            continue
+        lower = sentence.lower()
+        category = None
+        matched = set()
+        for name, keywords in categories:
+            # Word-start match, so "fine" doesn't hit "defined".
+            hits = [k for k in keywords if re.search(r"\b" + re.escape(k), lower)]
+            if hits and category is None:
+                category = name
+            matched.update(hits)
+        score = sum(EVIDENCE_WEIGHTS.get(k, 1) for k in matched)
+        score -= sum(v for k, v in EVIDENCE_PENALTIES.items() if k in lower)
+        if category is None or score < min_score:
+            continue
+        seen.add(norm[:80])
+        found.append({"text": sentence, "category": category, "score": score})
+
+    found.sort(key=lambda item: item["score"], reverse=True)
+    return [{"text": f["text"], "category": f["category"]} for f in found[:max_items]]
+
+
 def build_filing_comparison(current_filing_data: dict, previous_filing_data: dict):
     if not current_filing_data or not previous_filing_data:
         return {
@@ -284,6 +461,7 @@ def build_filing_comparison(current_filing_data: dict, previous_filing_data: dic
         "comparison_available": True,
         "summary": summary,
         "tone_shift": tone_shift,
+        "new_sentences": extract_new_sentences(current_text, previous_text),
         "new_risk_terms": new_risk_terms,
         "new_liquidity_debt_terms": new_liquidity_debt_terms,
         "new_capital_allocation_terms": new_capital_allocation_terms,
@@ -395,7 +573,18 @@ def get_sec_filing_summary(ticker: str):
             },
         }
 
-    filings = get_recent_sec_filings(company["cik"], limit=80)
+    # Big issuers (banks especially) file tens of thousands of 424B2 bond
+    # documents a year, so read the SEC's whole recent list, then keep only the
+    # newest 50 filings plus every 10-Q / 10-K to keep memory small.
+    filings = get_recent_sec_filings(company["cik"], limit=100000)
+    filings = filings[:50] + [
+        f for f in filings[50:] if f.get("form") in COMPARABLE_FORMS
+    ]
+    if len(get_comparable_periodic_filings(filings)) < 2:
+        try:
+            filings = filings + get_older_periodic_filings(company["cik"])
+        except Exception:
+            pass
     selected_filing = choose_best_filing_for_analysis(filings)
     previous_comparable_filing = choose_previous_comparable_filing(
         filings,
@@ -427,6 +616,11 @@ def get_sec_filing_summary(ticker: str):
         filing_text_data,
         previous_filing_text_data,
     )
+
+    # Evidence quotes only make sense for quarterly/annual reports; a bond
+    # prospectus's "new sentences" are boilerplate, not company news.
+    if not selected_filing or selected_filing.get("form") not in COMPARABLE_FORMS:
+        filing_comparison["new_sentences"] = []
 
     notable_changes = build_notable_changes(filing_comparison)
 

@@ -112,6 +112,9 @@ def _attach_convergence(brief: dict) -> None:
         c = build_convergence(brief["ticker"], narrative)
         brief["convergence"] = {
             "status": c.get("status"),
+            "lean": c.get("lean"),
+            "verdict": c.get("verdict"),
+            "what_would_confirm": c.get("what_would_confirm"),
             "convergence_status": c.get("convergence_status"),
             "convergence_score": c.get("convergence_score"),
             "setup": c.get("setup"),
