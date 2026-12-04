@@ -267,3 +267,10 @@ def _empty(ticker, error_msg):
         "top_unusual_calls": [],
         "error": error_msg,
     }
+
+
+# ── Caching ──────────────────────────────────────────────────────────────────
+# Options flow changes through the day; 15 minutes keeps it fresh.
+from cache import ttl_cache
+
+build_options_signals = ttl_cache("options_flow", 15 * 60, maxsize=100)(build_options_signals)

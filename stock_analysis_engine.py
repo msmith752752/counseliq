@@ -367,3 +367,10 @@ def build_stock_analysis(ticker: str) -> dict:
         "market_signal_level": market_signal_level,
         "market_signals":      signals,
     }
+
+
+# ── Caching ──────────────────────────────────────────────────────────────────
+# Price, analyst and fundamentals data; 15 minutes keeps it fresh.
+from cache import ttl_cache
+
+build_stock_analysis = ttl_cache("stock_data", 15 * 60, maxsize=100)(build_stock_analysis)

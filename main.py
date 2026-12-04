@@ -12,6 +12,7 @@ from market_brief_engine import generate_market_brief
 from stock_analysis_engine import build_stock_analysis
 from options_signals_engine import build_options_signals
 from convergence_engine import build_convergence, narrative_from_parts
+from cache import cache_status
 
 app = FastAPI(
     title="CounselIQ API",
@@ -149,3 +150,8 @@ def get_options_signals(ticker: str):
 @app.get("/convergence/{ticker}")
 def get_signal_convergence(ticker: str):
     return build_convergence(ticker)
+
+
+@app.get("/cache-status")
+def get_cache_status():
+    return cache_status()

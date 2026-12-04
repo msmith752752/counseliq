@@ -449,3 +449,11 @@ def get_sec_filing_summary(ticker: str):
         "risk_flags": [],
         "filing_comparison": filing_comparison,
     }
+
+
+# ── Caching ──────────────────────────────────────────────────────────────────
+# The SEC ticker map rarely changes; filings change a few times a year.
+from cache import ttl_cache
+
+get_cik_for_ticker = ttl_cache("sec_ticker_lookup", 24 * 3600, maxsize=500)(get_cik_for_ticker)
+get_sec_filing_summary = ttl_cache("sec_filings", 6 * 3600, maxsize=60)(get_sec_filing_summary)
