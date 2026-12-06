@@ -78,25 +78,77 @@ CAPITAL_ALLOCATION_KEYWORDS = [
 COMPARABLE_FORMS = ["10-Q", "10-K"]
 
 
-def get_cik_for_ticker(ticker: str):
-    ticker = ticker.upper()
-
+def _load_ticker_map():
+    """SEC's full ticker list (about 10,000 companies), keyed by ticker."""
     url = "https://www.sec.gov/files/company_tickers.json"
     response = requests.get(url, headers=SEC_HEADERS, timeout=10)
     response.raise_for_status()
+    return {
+        str(company["ticker"]).upper(): company
+        for company in response.json().values()
+    }
 
-    companies = response.json()
 
-    for company in companies.values():
-        if company["ticker"].upper() == ticker:
-            cik = str(company["cik_str"]).zfill(10)
-            return {
-                "ticker": company["ticker"],
-                "company_name": company["title"],
-                "cik": cik,
-                "cik_no_leading_zeroes": str(company["cik_str"]),
-            }
+def get_cik_for_ticker(ticker: str):
+    # SEC writes share classes with a dash: BRK.B -> BRK-B
+    ticker = ticker.upper().strip().replace(".", "-")
 
+    company = _load_ticker_map().get(ticker)
+    if company is None:
+        return None
+
+    cik = str(company["cik_str"]).zfill(10)
+    return {
+        "ticker": company["ticker"],
+        "company_name": company["title"],
+        "cik": cik,
+        "cik_no_leading_zeroes": str(company["cik_str"]),
+    }
+
+
+LATE_FILING_FORMS = {"NT 10-Q", "NT 10-K", "NT 10-Q/A", "NT 10-K/A"}
+LATE_FILING_WINDOW_DAYS = 120
+
+
+def detect_late_filing(filings: list, today=None):
+    """Finds a recent notice that a 10-Q or 10-K will be late (SEC Form 12b-25).
+
+    Companies file "NT 10-Q" / "NT 10-K" when they can't file a quarterly or
+    annual report on time. It is rare for large companies and often comes
+    before an accounting review, a restatement or an auditor problem.
+    Returns the newest notice from the last 120 days, or None.
+    """
+    from datetime import date, datetime
+
+    today = today or date.today()
+    for filing in filings:
+        form = (filing.get("form") or "").upper()
+        if form not in LATE_FILING_FORMS:
+            continue
+        try:
+            filed = datetime.strptime(filing.get("filing_date") or "", "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        days_ago = (today - filed).days
+        if days_ago < 0 or days_ago > LATE_FILING_WINDOW_DAYS:
+            continue
+        report = "annual report (10-K)" if "10-K" in form else "quarterly report (10-Q)"
+        # A late report that has since been filed is less urgent.
+        target = "10-K" if "10-K" in form else "10-Q"
+        filed_since = any(
+            f.get("form") == target and (f.get("filing_date") or "") >= filing.get("filing_date")
+            for f in filings
+        )
+        return {
+            "form": filing.get("form"),
+            "filing_date": filing.get("filing_date"),
+            "days_ago": days_ago,
+            "report_filed_since": filed_since,
+            "message": (
+                f"Told the SEC on {filing.get('filing_date')} that its {report} would be late."
+                + (" The report has since been filed." if filed_since else " The report has not been filed yet.")
+            ),
+        }
     return None
 
 
@@ -577,6 +629,8 @@ def get_sec_filing_summary(ticker: str):
     # documents a year, so read the SEC's whole recent list, then keep only the
     # newest 50 filings plus every 10-Q / 10-K to keep memory small.
     filings = get_recent_sec_filings(company["cik"], limit=100000)
+    # Check the whole list: a heavy filer's late notice can sit past the first 50.
+    late_filing = detect_late_filing(filings)
     filings = filings[:50] + [
         f for f in filings[50:] if f.get("form") in COMPARABLE_FORMS
     ]
@@ -640,7 +694,8 @@ def get_sec_filing_summary(ticker: str):
         "narrative_chunks": filing_text_data["narrative_chunks"] if filing_text_data else [],
         "filing_summary": f"Retrieved {len(filings[:10])} recent SEC filings for {company['company_name']}.",
         "notable_changes": notable_changes,
-        "risk_flags": [],
+        "risk_flags": ["Late filing notice"] if late_filing else [],
+        "late_filing": late_filing,
         "filing_comparison": filing_comparison,
     }
 
@@ -649,5 +704,6 @@ def get_sec_filing_summary(ticker: str):
 # The SEC ticker map rarely changes; filings change a few times a year.
 from cache import ttl_cache
 
+_load_ticker_map = ttl_cache("sec_ticker_map", 24 * 3600, maxsize=1)(_load_ticker_map)
 get_cik_for_ticker = ttl_cache("sec_ticker_lookup", 24 * 3600, maxsize=500)(get_cik_for_ticker)
 get_sec_filing_summary = ttl_cache("sec_filings", 6 * 3600, maxsize=60)(get_sec_filing_summary)

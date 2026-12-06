@@ -64,6 +64,7 @@ def _safe_get_company_intelligence(ticker: str):
             "selected_filing_url": sec_data.get("selected_filing_url"),
             "previous_comparable_filing": sec_data.get("previous_comparable_filing"),
             "filing_changes": sec_data.get("notable_changes", []),
+            "late_filing": sec_data.get("late_filing"),
 
             "executive_risk_score": executive_risk["executive_risk_score"],
             "executive_risk_level": executive_risk["executive_risk_level"],
@@ -131,10 +132,10 @@ def generate_market_brief(tickers=None):
 
     tickers_to_review = tickers or DEFAULT_BRIEF_TICKERS
 
-    company_briefs = [
-        _safe_get_company_intelligence(ticker)
-        for ticker in tickers_to_review
-    ]
+    # Each company's SEC work runs in parallel. Three at a time keeps us well
+    # under the SEC's limit of 10 requests per second.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        company_briefs = list(pool.map(_safe_get_company_intelligence, tickers_to_review))
 
     ranked_company_briefs = sorted(
         company_briefs,

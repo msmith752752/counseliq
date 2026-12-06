@@ -1,8 +1,10 @@
+import os
+import re
 from typing import Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from sec_engine import get_sec_filing_summary
 from ai_engine import generate_executive_brief
@@ -20,8 +22,21 @@ app = FastAPI(
     version="0.5.0",
 )
 
-# Serve HTML files
-app.mount("/ui", StaticFiles(directory=".", html=True), name="ui")
+# Web pages. Only these three files are served: mounting the whole folder
+# would also expose the Python source, logs and anything else saved here.
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+_WEB_PAGES = {"dashboard.html", "market_brief.html", "stock_analysis.html"}
+
+# Tickers: letters/digits plus . or - (BRK.B, BF-B), at most 10 characters.
+_TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+MAX_BRIEF_TICKERS = 10
+
+
+def _clean_ticker(raw: str) -> str:
+    ticker = (raw or "").strip().upper()
+    if not _TICKER_RE.match(ticker):
+        raise HTTPException(status_code=400, detail=f"'{raw}' is not a valid ticker.")
+    return ticker
 
 # Allow local dashboard access
 app.add_middleware(
@@ -49,14 +64,34 @@ def home():
     }
 
 
+@app.get("/ui/{page}")
+def get_web_page(page: str):
+    if page not in _WEB_PAGES:
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(os.path.join(_BASE_DIR, page), media_type="text/html")
+
+
 @app.get("/market-brief")
 def get_market_brief(tickers: Optional[str] = None):
-    ticker_list = [t.strip().upper() for t in tickers.split(",")] if tickers else None
-    return generate_market_brief(ticker_list)
+    ticker_list = None
+    if tickers:
+        ticker_list = []
+        for raw in tickers.split(","):
+            if raw.strip():
+                t = _clean_ticker(raw)
+                if t not in ticker_list:
+                    ticker_list.append(t)
+        if len(ticker_list) > MAX_BRIEF_TICKERS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"At most {MAX_BRIEF_TICKERS} tickers per brief.",
+            )
+    return generate_market_brief(ticker_list or None)
 
 
 @app.get("/brief/{ticker}")
 def get_company_brief(ticker: str):
+    ticker = _clean_ticker(ticker)
 
     # Retrieve SEC filing intelligence
     sec_data = get_sec_filing_summary(ticker)
@@ -121,6 +156,9 @@ def get_company_brief(ticker: str):
         "selected_filing_cleaned_text_length": sec_data["selected_filing_cleaned_text_length"],
         "selected_filing_text_preview": sec_data["selected_filing_text_preview"],
 
+        # Late-filing notice (NT 10-Q / NT 10-K) in the last 120 days, if any
+        "late_filing": sec_data.get("late_filing"),
+
         # Filing comparison engine
         "previous_comparable_filing": sec_data["previous_comparable_filing"],
         "previous_filing_url": sec_data["previous_filing_url"],
@@ -139,16 +177,19 @@ def get_company_brief(ticker: str):
 
 @app.get("/stock/{ticker}")
 def get_stock_analysis(ticker: str):
+    ticker = _clean_ticker(ticker)
     return build_stock_analysis(ticker)
 
 
 @app.get("/options/{ticker}")
 def get_options_signals(ticker: str):
+    ticker = _clean_ticker(ticker)
     return build_options_signals(ticker)
 
 
 @app.get("/convergence/{ticker}")
 def get_signal_convergence(ticker: str):
+    ticker = _clean_ticker(ticker)
     return build_convergence(ticker)
 
 
