@@ -10,7 +10,7 @@ from filing_parser import (
 
 
 SEC_HEADERS = {
-    "User-Agent": "CounselIQ contact@example.com"
+    "User-Agent": "CounselIQ support@the201group.com"
 }
 
 
