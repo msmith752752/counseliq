@@ -648,7 +648,7 @@
       dashboard.style.display = "none";
 
       try {
-        const response = await fetch(`http://54.147.143.148:8010/brief/${ticker}`);
+        const response = await fetch(`/brief/${ticker}`);
 
         if (!response.ok) {
           throw new Error("Backend returned status " + response.status);
@@ -849,7 +849,7 @@
         dashboard.style.display = "grid";
 
       } catch (error) {
-        status.innerHTML = "Could not load CounselIQ data. Make sure the FastAPI backend is running at http://54.147.143.148:8010.";
+        status.innerHTML = "Could not load CounselIQ data. Make sure the FastAPI backend is running.";
         status.className = "error";
         dashboard.style.display = "none";
         console.error(error);
