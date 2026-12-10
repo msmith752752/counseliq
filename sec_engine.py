@@ -595,7 +595,7 @@ def build_notable_changes(filing_comparison: dict):
     if not changes:
         changes.append("No major filing-language changes detected versus the prior comparable filing.")
 
-    return changes
+    return [re.sub(r"\bby 1 references\b", "by 1 reference", c) for c in changes]
 
 
 def get_sec_filing_summary(ticker: str):

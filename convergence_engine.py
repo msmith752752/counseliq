@@ -22,7 +22,7 @@ from sec_engine import get_sec_filing_summary
 from ai_engine import generate_executive_brief
 from quiet_signals_engine import build_quiet_signals
 from executive_risk_engine import calculate_executive_risk_score
-from options_signals_engine import build_options_signals
+from options_signals_engine import build_options_signals, score_flow
 from stock_analysis_engine import build_stock_analysis
 
 
@@ -76,57 +76,7 @@ def _num(v):
 
 def _score_flow(options):
     """Returns (score, reasons). Negative = bearish, positive = bullish."""
-    reasons = []
-    score = 0
-    summary = (options or {}).get("summary") or {}
-
-    call_pct = _num(summary.get("call_pct")) or 0
-    put_pct = _num(summary.get("put_pct")) or 0
-    pc = _num(summary.get("put_call_ratio"))
-    skew = (summary.get("iv_skew") or "").lower()
-    unusual = int(_num(summary.get("unusual_contracts_found")) or 0)
-    total = (_num(summary.get("total_call_volume")) or 0) + (_num(summary.get("total_put_volume")) or 0)
-
-    if total == 0:
-        return 0, ["No options volume to read"]
-
-    # Bullish flow
-    if call_pct >= 70:
-        score += 2
-        reasons.append(f"{call_pct:.0f}% of options volume is calls")
-    elif call_pct >= 60:
-        score += 1
-        reasons.append(f"{call_pct:.0f}% of options volume is calls")
-    if pc is not None and pc < 0.5:
-        score += 1
-        reasons.append(f"Put/call ratio is low at {pc}")
-    if "bullish" in skew:
-        score += 1
-        reasons.append("Calls priced richer than puts (bullish IV skew)")
-    if unusual >= 3:
-        score += 2
-        reasons.append(f"{unusual} unusual call contracts (fresh positioning)")
-    elif unusual >= 1:
-        score += 1
-        reasons.append(f"{unusual} unusual call contract(s)")
-
-    # Bearish flow
-    if put_pct >= 65:
-        score -= 2
-        reasons.append(f"{put_pct:.0f}% of options volume is puts")
-    elif put_pct >= 55:
-        score -= 1
-        reasons.append(f"{put_pct:.0f}% of options volume is puts")
-    if pc is not None and pc > 1.2:
-        score -= 1
-        reasons.append(f"Put/call ratio is high at {pc}")
-    if "bearish" in skew:
-        score -= 1
-        reasons.append("Puts priced richer than calls (bearish IV skew)")
-
-    if not reasons:
-        reasons.append("Options flow is balanced")
-    return score, reasons
+    return score_flow((options or {}).get("summary") or {})
 
 
 def _direction(score, threshold=2):
