@@ -281,11 +281,28 @@ def build_options_signals(ticker: str) -> dict:
             })
 
         # ── IV summary ────────────────────────────────────────────────────────
-        avg_call_iv = calls_df["impliedVolatility"].dropna().mean()
-        avg_put_iv = puts_df["impliedVolatility"].dropna().mean()
-        iv_skew = "Put premium (bearish skew)" if avg_put_iv > avg_call_iv * 1.25 \
-            else "Call premium (bullish skew)" if avg_call_iv > avg_put_iv * 1.25 \
-            else "Neutral"
+        # Only near-the-money contracts that actually traded and have a real
+        # bid; far strikes and stale quotes report nonsense IVs (e.g. 6%).
+        def _clean_iv(df):
+            m = (
+                (df["volume"].fillna(0) > 0) &
+                (df["bid"].fillna(0) > 0) &
+                (df["impliedVolatility"].between(0.05, 3.0))
+            )
+            if price > 0:
+                m &= df["strike"].between(price * 0.90, price * 1.10)
+            return df.loc[m, "impliedVolatility"]
+
+        call_ivs = _clean_iv(calls_df)
+        put_ivs = _clean_iv(puts_df)
+        avg_call_iv = call_ivs.median() if len(call_ivs) >= 3 else float("nan")
+        avg_put_iv = put_ivs.median() if len(put_ivs) >= 3 else float("nan")
+        if avg_call_iv != avg_call_iv or avg_put_iv != avg_put_iv:  # NaN: not enough clean data
+            iv_skew = "Neutral"
+        else:
+            iv_skew = "Put premium (bearish skew)" if avg_put_iv > avg_call_iv * 1.25 \
+                else "Call premium (bullish skew)" if avg_call_iv > avg_put_iv * 1.25 \
+                else "Neutral"
 
         # ── Signal detection ──────────────────────────────────────────────────
         # severity: "bullish" | "bearish" | "note"
