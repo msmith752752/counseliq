@@ -15,6 +15,7 @@ from sec_engine import SEC_HEADERS, get_cik_for_ticker
 
 REVENUE_TAGS = [
     "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenuesNetOfInterestExpense",  # banks: total net revenue
     "Revenues",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
     "SalesRevenueNet",
@@ -42,6 +43,9 @@ def _d(s):
 
 def _usd_facts(facts, tag):
     return (((facts.get("us-gaap") or {}).get(tag) or {}).get("units") or {}).get("USD") or []
+
+
+STALE_DAYS = 200  # older than about two quarters behind the latest period → ignored
 
 
 # ── Duration facts → discrete quarters ───────────────────────────────────────
@@ -125,16 +129,25 @@ def _latest_instant(facts, tags):
 
 
 def _debt(facts):
-    total, end = _latest_instant(facts, ["LongTermDebt", "DebtLongtermAndShorttermCombinedAmount"])
+    """Total debt from the most recent balance sheet, across the tags companies use."""
+    candidates = []
+    total, end = _latest_instant(facts, [
+        "LongTermDebt",
+        "DebtLongtermAndShorttermCombinedAmount",
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+    ])
     if total is not None:
-        return total, end
-    noncurrent, end = _latest_instant(facts, ["LongTermDebtNoncurrent"])
-    if noncurrent is None:
+        candidates.append((end, 1, total))
+    noncurrent, nend = _latest_instant(facts, ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"])
+    if noncurrent is not None:
+        current, cend = _latest_instant(facts, ["LongTermDebtCurrent", "DebtCurrent"])
+        if current is not None and cend == nend:
+            noncurrent += current
+        candidates.append((nend, 0, noncurrent))
+    if not candidates:
         return None, None
-    current, cend = _latest_instant(facts, ["LongTermDebtCurrent", "DebtCurrent"])
-    if current is not None and cend == end:
-        noncurrent += current
-    return noncurrent, end
+    end, _, val = max(candidates)  # newest date; a reported total wins a tie
+    return val, end
 
 
 # ── Formatting ───────────────────────────────────────────────────────────────
@@ -174,6 +187,26 @@ def summarize_company_facts(facts: dict) -> dict:
     cash, cash_end = _latest_instant(facts, CASH_TAGS)
     debt, debt_end = _debt(facts)
 
+    # Drop anything far older than the company's latest reported period: a tag
+    # the company stopped using years ago must never pass for current data.
+    ref = max([d for d in (rev_end, ni_end, ocf_end, cash_end, debt_end) if d], default=None)
+
+    def fresh(end):
+        return end is not None and ref is not None and (ref - end).days <= STALE_DAYS
+
+    if not fresh(rev_end):
+        rev = rev_prior = rev_end = None
+    if not fresh(ni_end):
+        ni = ni_end = None
+    if not fresh(ocf_end):
+        ocf = ocf_end = None
+    if not fresh(capex_end):
+        capex = capex_end = None
+    if not fresh(cash_end):
+        cash = cash_end = None
+    if not fresh(debt_end):
+        debt = debt_end = None
+
     growth = (rev - rev_prior) / abs(rev_prior) if rev is not None and rev_prior else None
     margin = ni / rev if ni is not None and rev and ni_end == rev_end else None
     fcf = ocf - capex if ocf is not None and capex is not None and ocf_end == capex_end else None
@@ -191,6 +224,14 @@ def summarize_company_facts(facts: dict) -> dict:
         "debt": debt, "debt_fmt": fmt_usd(debt),
         "as_of": as_of.isoformat() if as_of else None,
     }
+
+
+def is_financial_sic(sic) -> bool:
+    """SEC SIC 6000-6299: banks, credit institutions, brokers and dealers."""
+    try:
+        return 6000 <= int(sic) <= 6299
+    except (TypeError, ValueError):
+        return False
 
 
 def build_company_snapshot(ticker: str) -> dict:
@@ -213,12 +254,19 @@ def build_company_snapshot(ticker: str) -> dict:
         "status": "ok",
         "company_name": facts.get("entityName") or company.get("company_name"),
         "industry": (sub.get("sicDescription") or "").title() or None,
-        "exchange": ", ".join(sub.get("exchanges") or []) or None,
+        "exchange": ", ".join(dict.fromkeys(x for x in (sub.get("exchanges") or []) if x)) or None,
         "fiscal_year_end": sub.get("fiscalYearEnd"),
         "source": "SEC EDGAR (XBRL company facts)",
         "error": None,
     }
     result.update(summarize_company_facts(facts))
+    result["is_financial"] = is_financial_sic(sub.get("sic"))
+    if result["is_financial"]:
+        # Bank cash flow swings with trading and lending balances; capex and
+        # free cash flow don't describe a bank. Leave them out rather than mislead.
+        for k in ("operating_cash_flow_ttm", "capex_ttm", "free_cash_flow_ttm"):
+            result[k] = None
+            result[k + "_fmt"] = "N/A"
     return result
 
 
