@@ -110,7 +110,7 @@ def _attach_convergence(brief: dict) -> None:
             "quiet_signal_level": brief.get("quiet_signal_level"),
             "leadership_signal_label": brief.get("leadership_signal_label"),
         }
-        c = build_convergence(brief["ticker"], narrative)
+        c = build_convergence(brief["ticker"], narrative, late_filing=brief.get("late_filing"))
         brief["convergence"] = {
             "status": c.get("status"),
             "lean": c.get("lean"),
@@ -122,6 +122,7 @@ def _attach_convergence(brief: dict) -> None:
             "narrative_direction": (c.get("narrative") or {}).get("direction"),
             "flow_direction": (c.get("flow") or {}).get("direction"),
             "days_to_earnings": c.get("days_to_earnings"),
+            "market_data_enabled": c.get("market_data_enabled"),
         }
     except Exception as error:
         brief["convergence"] = {"status": "error", "error": str(error)}

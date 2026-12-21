@@ -22,6 +22,7 @@ from sec_engine import get_sec_filing_summary
 from ai_engine import generate_executive_brief
 from quiet_signals_engine import build_quiet_signals
 from executive_risk_engine import calculate_executive_risk_score
+from config import MARKET_DATA_ENABLED
 from options_signals_engine import build_options_signals, score_flow
 from stock_analysis_engine import build_stock_analysis
 
@@ -140,6 +141,25 @@ def plain_verdict(n_dir, f_dir):
             "A new filing or a shift in options flow.")
 
 
+def filings_verdict(n_dir, late_filing=None):
+    """(lean, verdict, what_to_watch) when only SEC data is available."""
+    if late_filing and not late_filing.get("report_filed_since"):
+        return ("Watch",
+                "The company told the SEC its report would be late, and it hasn't been filed yet.",
+                "Whether the report arrives, and whether it brings a restatement or auditor changes.")
+    if n_dir == "Bearish":
+        return ("Cautious",
+                "The latest filing turned more cautious: more risk, legal or debt language than the last one.",
+                "Whether the next filing adds more of the same, or walks it back.")
+    if n_dir == "Bullish":
+        return ("Confident",
+                "The latest filing sounds more confident: steadier tone and less risk language than the last one.",
+                "Whether the next filing keeps the steadier tone.")
+    return ("Steady",
+            "No big change in tone from the company's last filing.",
+            "New legal, debt or risk language in the next filing.")
+
+
 # ── Combine ──────────────────────────────────────────────────────────────────
 
 def score_convergence(narrative, options, stock=None):
@@ -252,7 +272,7 @@ def narrative_from_parts(ai_brief, quiet, risk):
     }
 
 
-def build_convergence(ticker: str, narrative: dict = None) -> dict:
+def build_convergence(ticker: str, narrative: dict = None, late_filing: dict = None) -> dict:
     """
     If `narrative` is passed (e.g. from /brief, which already ran the SEC
     pipeline), it's reused. Otherwise the SEC pipeline runs here.
@@ -265,8 +285,30 @@ def build_convergence(ticker: str, narrative: dict = None) -> dict:
             quiet = build_quiet_signals(ticker, sec_data, ai_brief)
             risk = calculate_executive_risk_score(ticker, sec_data, ai_brief, quiet)
             narrative = narrative_from_parts(ai_brief, quiet, risk)
+            late_filing = late_filing or sec_data.get("late_filing")
         except Exception as e:
             return {"ticker": ticker, "status": "error", "error": f"Narrative analysis failed: {e}"}
+
+    if not MARKET_DATA_ENABLED:
+        result = score_convergence(narrative, None, {})
+        lean, verdict, watch = filings_verdict(result["narrative"]["direction"], late_filing)
+        result.update({
+            "lean": lean,
+            "verdict": verdict,
+            "what_would_confirm": watch,
+            "setup": None,
+            "playbook": [],
+            "flow": {"direction": "Unavailable", "score": 0, "reasons": [],
+                     "options_signal_level": None, "summary": None},
+            "market_data_enabled": False,
+            "ticker": ticker,
+            "status": "ok",
+            "current_price": None,
+            "earnings_date": None,
+            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "error": None,
+        })
+        return result
 
     options = build_options_signals(ticker)
 
@@ -276,6 +318,7 @@ def build_convergence(ticker: str, narrative: dict = None) -> dict:
         stock = {}
 
     result = score_convergence(narrative, options, stock)
+    result["market_data_enabled"] = True
     result.update({
         "ticker": ticker,
         "status": "ok",

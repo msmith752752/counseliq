@@ -14,6 +14,8 @@ from market_brief_engine import generate_market_brief
 from stock_analysis_engine import build_stock_analysis
 from options_signals_engine import build_options_signals
 from convergence_engine import build_convergence, narrative_from_parts
+from config import MARKET_DATA_ENABLED
+from sec_financials_engine import build_company_snapshot
 from cache import cache_status
 
 app = FastAPI(
@@ -58,6 +60,7 @@ def home():
             "/brief/{ticker}",
             "/market-brief",
             "/stock/{ticker}",
+            "/company/{ticker}",
             "/options/{ticker}",
             "/convergence/{ticker}",
         ],
@@ -115,6 +118,7 @@ def get_company_brief(ticker: str):
         convergence = build_convergence(
             ticker,
             narrative_from_parts(ai_brief, quiet_signal_data, executive_risk),
+            late_filing=sec_data.get("late_filing"),
         )
     except Exception as e:
         convergence = {"status": "error", "error": str(e)}
@@ -124,6 +128,7 @@ def get_company_brief(ticker: str):
 
         # Signal Convergence
         "convergence": convergence,
+        "market_data_enabled": MARKET_DATA_ENABLED,
 
         # Executive intelligence
         "executive_summary": ai_brief["executive_summary"],
@@ -178,12 +183,23 @@ def get_company_brief(ticker: str):
 @app.get("/stock/{ticker}")
 def get_stock_analysis(ticker: str):
     ticker = _clean_ticker(ticker)
+    if not MARKET_DATA_ENABLED:
+        raise HTTPException(status_code=404, detail="Market data is not available.")
     return build_stock_analysis(ticker)
+
+
+@app.get("/company/{ticker}")
+def get_company_snapshot(ticker: str):
+    """Company profile and financials from free SEC data."""
+    ticker = _clean_ticker(ticker)
+    return build_company_snapshot(ticker)
 
 
 @app.get("/options/{ticker}")
 def get_options_signals(ticker: str):
     ticker = _clean_ticker(ticker)
+    if not MARKET_DATA_ENABLED:
+        raise HTTPException(status_code=404, detail="Market data is not available.")
     return build_options_signals(ticker)
 
 
