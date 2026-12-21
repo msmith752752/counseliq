@@ -155,6 +155,7 @@ def get_company_brief(ticker: str):
         # SEC filing intelligence
         "sec_summary": sec_data["filing_summary"],
         "latest_filings_reviewed": sec_data["latest_filings_reviewed"],
+        "insider_filings": sec_data.get("insider_filings"),
         "selected_filing": sec_data["selected_filing"],
         "selected_filing_url": sec_data["selected_filing_url"],
         "selected_filing_text_length": sec_data["selected_filing_text_length"],

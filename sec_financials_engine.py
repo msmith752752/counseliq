@@ -27,6 +27,12 @@ OCF_TAGS = [
     "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
 ]
 CAPEX_TAGS = ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]
+SHORT_TERM_INVESTMENT_TAGS = [
+    "MarketableSecuritiesCurrent",
+    "ShortTermInvestments",
+    "AvailableForSaleSecuritiesDebtSecuritiesCurrent",
+    "DebtSecuritiesCurrent",
+]
 CASH_TAGS = [
     "CashAndCashEquivalentsAtCarryingValue",
     "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
@@ -128,6 +134,17 @@ def _latest_instant(facts, tags):
     return best or (None, None)
 
 
+def _instant_on(facts, tags, when):
+    """First tag's balance-sheet value dated exactly `when` (same report as cash)."""
+    if when is None:
+        return None
+    for tag in tags:
+        for e in _usd_facts(facts, tag):
+            if not e.get("start") and _d(e.get("end")) == when and e.get("val") is not None:
+                return float(e["val"])
+    return None
+
+
 def _debt(facts):
     """Total debt from the most recent balance sheet, across the tags companies use."""
     candidates = []
@@ -185,6 +202,10 @@ def summarize_company_facts(facts: dict) -> dict:
     ocf, _, ocf_end = _best_flow(facts, OCF_TAGS)
     capex, _, capex_end = _best_flow(facts, CAPEX_TAGS)
     cash, cash_end = _latest_instant(facts, CASH_TAGS)
+    cash_only = cash
+    investments = _instant_on(facts, SHORT_TERM_INVESTMENT_TAGS, cash_end)
+    if investments:
+        cash = cash + investments
     debt, debt_end = _debt(facts)
 
     # Drop anything far older than the company's latest reported period: a tag
@@ -221,6 +242,8 @@ def summarize_company_facts(facts: dict) -> dict:
         "capex_ttm": capex, "capex_ttm_fmt": fmt_usd(capex),
         "free_cash_flow_ttm": fcf, "free_cash_flow_ttm_fmt": fmt_usd(fcf),
         "cash": cash, "cash_fmt": fmt_usd(cash),
+        "cash_only": cash_only if cash is not None else None,
+        "cash_includes_investments": bool(investments) and cash is not None,
         "debt": debt, "debt_fmt": fmt_usd(debt),
         "as_of": as_of.isoformat() if as_of else None,
     }
@@ -267,6 +290,11 @@ def build_company_snapshot(ticker: str) -> dict:
         for k in ("operating_cash_flow_ttm", "capex_ttm", "free_cash_flow_ttm"):
             result[k] = None
             result[k + "_fmt"] = "N/A"
+        # A bank's securities are its business, not spare cash: show cash alone.
+        if result.get("cash_includes_investments"):
+            result["cash"] = result.get("cash_only")
+            result["cash_fmt"] = fmt_usd(result["cash"])
+            result["cash_includes_investments"] = False
     return result
 
 

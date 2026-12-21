@@ -152,6 +152,46 @@ def detect_late_filing(filings: list, today=None):
     return None
 
 
+FORM_LABELS = {
+    "10-K": "Annual report",
+    "10-K/A": "Annual report (amended)",
+    "10-Q": "Quarterly report",
+    "10-Q/A": "Quarterly report (amended)",
+    "8-K": "Major event",
+    "8-K/A": "Major event (amended)",
+    "20-F": "Annual report",
+    "40-F": "Annual report",
+    "6-K": "Company update",
+    "DEF 14A": "Shareholder meeting",
+    "NT 10-K": "Late annual report notice",
+    "NT 10-Q": "Late quarterly report notice",
+    "S-1": "Share offering",
+    "S-3": "Share offering",
+    "SC 13D": "Big stake disclosed",
+    "SC 13G": "Big stake disclosed",
+    "SC 13D/A": "Big stake update",
+    "SC 13G/A": "Big stake update",
+}
+INSIDER_FORMS = {"3", "4", "5", "144", "4/A", "3/A", "5/A"}
+
+
+def summarize_recent_filings(filings: list, limit: int = 6) -> dict:
+    """Key filings in plain English, with insider paperwork folded into one count."""
+    key = []
+    insider = [f for f in filings[:50] if f.get("form") in INSIDER_FORMS]
+    for f in filings:  # newest 50, then older 10-Ks/10-Qs (banks bury them under bond filings)
+        form = f.get("form")
+        if form in FORM_LABELS:
+            key.append({**f, "label": FORM_LABELS[form]})
+        if len(key) >= limit:
+            break
+    latest_insider = max((f.get("filing_date") or "" for f in insider), default=None) or None
+    return {
+        "key_filings": key,
+        "insider_filings": {"count": len(insider), "latest_date": latest_insider},
+    }
+
+
 def get_recent_sec_filings(cik: str, limit: int = 80):
     url = f"https://data.sec.gov/submissions/CIK{cik}.json"
     response = requests.get(url, headers=SEC_HEADERS, timeout=10)
@@ -504,9 +544,8 @@ def build_filing_comparison(current_filing_data: dict, previous_filing_data: dic
 
     summary = (
         f"Compared latest {current_filing_data.get('form', 'filing')} against the prior comparable filing. "
-        f"Risk language changed by {risk_delta} references, confidence language changed by "
-        f"{confidence_delta} references, liquidity/debt language changed by {liquidity_debt_delta} "
-        f"references, and capital allocation language changed by {capital_allocation_delta} references."
+        f"Mentions of risk changed by {risk_delta:+d}, confidence by {confidence_delta:+d}, "
+        f"cash and debt by {liquidity_debt_delta:+d}, and capital allocation by {capital_allocation_delta:+d}."
     )
 
     return {
@@ -550,35 +589,20 @@ def build_notable_changes(filing_comparison: dict):
 
     changes = []
 
-    if filing_comparison["risk_language_delta"] > 0:
-        changes.append(
-            f"Risk language increased by {filing_comparison['risk_language_delta']} references versus the prior comparable filing."
-        )
+    def word(n):
+        return "mention" if abs(n) == 1 else "mentions"
 
-    if filing_comparison["risk_language_delta"] < 0:
-        changes.append(
-            f"Risk language decreased by {abs(filing_comparison['risk_language_delta'])} references versus the prior comparable filing."
-        )
-
-    if filing_comparison["confidence_language_delta"] > 0:
-        changes.append(
-            f"Confidence/growth language increased by {filing_comparison['confidence_language_delta']} references."
-        )
-
-    if filing_comparison["confidence_language_delta"] < 0:
-        changes.append(
-            f"Confidence/growth language decreased by {abs(filing_comparison['confidence_language_delta'])} references."
-        )
-
-    if filing_comparison["liquidity_debt_language_delta"] > 0:
-        changes.append(
-            f"Liquidity/debt language increased by {filing_comparison['liquidity_debt_language_delta']} references."
-        )
-
-    if filing_comparison["liquidity_debt_language_delta"] < 0:
-        changes.append(
-            f"Liquidity/debt language decreased by {abs(filing_comparison['liquidity_debt_language_delta'])} references."
-        )
+    phrasing = [
+        ("risk_language_delta", "risk"),
+        ("confidence_language_delta", "confidence and growth"),
+        ("liquidity_debt_language_delta", "cash and debt"),
+    ]
+    for key, topic in phrasing:
+        delta = filing_comparison.get(key) or 0
+        if delta > 0:
+            changes.append(f"{delta} more {word(delta)} of {topic} than the prior comparable report.")
+        elif delta < 0:
+            changes.append(f"{abs(delta)} fewer {word(delta)} of {topic} than the prior comparable report.")
 
     if filing_comparison["new_risk_terms"]:
         changes.append(
@@ -682,7 +706,8 @@ def get_sec_filing_summary(ticker: str):
         "ticker": company["ticker"],
         "company_name": company["company_name"],
         "cik": company["cik"],
-        "latest_filings_reviewed": filings[:10],
+        "latest_filings_reviewed": summarize_recent_filings(filings)["key_filings"],
+        "insider_filings": summarize_recent_filings(filings)["insider_filings"],
         "selected_filing": selected_filing,
         "previous_comparable_filing": previous_comparable_filing,
         "selected_filing_url": filing_text_data["document_url"] if filing_text_data else None,

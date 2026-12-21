@@ -151,10 +151,10 @@ def generate_executive_brief(ticker: str, sec_data: dict):
     executive_summary = (
         f"{ticker.upper()} filing narrative was reviewed across "
         f"{len(narrative_chunks)} extracted business/management chunks. "
-        f"CounselIQ detected {risk_score} risk-theme references, "
-        f"{growth_score} growth/operations-theme references, "
-        f"{capital_score} capital-allocation references, and "
-        f"{confidence_score} confidence-language references."
+        f"CounselIQ counted {risk_score} mentions of risk, "
+        f"{growth_score} of growth and operations, "
+        f"{capital_score} of capital allocation, and "
+        f"{confidence_score} of confidence."
     )
 
     leadership_signal_explanation = (
@@ -168,7 +168,7 @@ def generate_executive_brief(ticker: str, sec_data: dict):
         "CounselIQ reads a company's SEC filings for behind-the-scenes changes in leadership tone, "
         "risk disclosure, confidence and liquidity language, legal exposure, and strategic positioning. "
         "These signals don't replace investment judgment. They surface shifts that can help explain, "
-        "or come before, stock and options moves, often before they reach the headlines."
+        "or come before, moves in the stock, often before they reach the headlines."
     )
 
     return {

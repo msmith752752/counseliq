@@ -49,9 +49,9 @@ def build_quiet_signals(ticker: str, sec_data: dict, ai_brief: dict):
                 f"versus the prior comparable filing."
             ),
             investment_readthrough=(
-                "This may indicate management is disclosing more uncertainty beneath the surface. "
-                "For stocks and options, this can matter because increasing risk language may precede "
-                "higher volatility, analyst caution, or institutional repricing."
+                "Management may be disclosing more uncertainty beneath the surface. "
+                "More risk language can come before bigger price swings, analyst caution, "
+                "or big investors rethinking the stock."
             ),
         )
 
@@ -61,7 +61,7 @@ def build_quiet_signals(ticker: str, sec_data: dict, ai_brief: dict):
             severity="Medium",
             category="Risk",
             explanation=(
-                f"{ticker} risk language increased by {risk_delta} references compared with the prior filing."
+                f"{ticker} added {risk_delta} more mentions of risk than in the prior filing."
             ),
             investment_readthrough=(
                 "Moderate risk-language expansion can suggest the company is beginning to acknowledge "
@@ -128,11 +128,11 @@ def build_quiet_signals(ticker: str, sec_data: dict, ai_brief: dict):
             severity="High" if confidence_delta <= -25 else "Medium",
             category="Confidence",
             explanation=(
-                f"Confidence-related language declined by {abs(confidence_delta)} references versus the prior filing."
+                f"The filing has {abs(confidence_delta)} fewer mentions of confidence and growth than the prior one."
             ),
             investment_readthrough=(
                 "A decline in confidence language can signal reduced management conviction. "
-                "This can matter for earnings expectations, forward guidance, and options volatility."
+                "This can matter for earnings expectations and forward guidance."
             ),
         )
 
@@ -186,7 +186,7 @@ def build_quiet_signals(ticker: str, sec_data: dict, ai_brief: dict):
             severity="Medium",
             category="Capital Allocation",
             explanation=(
-                f"Capital allocation language changed by {capital_delta} references versus the prior filing."
+                f"Mentions of capital allocation (buybacks, dividends, investment) changed by {capital_delta:+d} versus the prior filing."
             ),
             investment_readthrough=readthrough,
         )
