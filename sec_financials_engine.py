@@ -163,7 +163,10 @@ def _fetch_json(url):
 
 
 def summarize_company_facts(facts: dict) -> dict:
-    """Pure function (no network): company facts JSON → summary metrics."""
+    """Pure function (no network): company facts JSON → summary metrics.
+    Accepts the full API response ({"facts": {"us-gaap": ...}}) or the inner facts dict."""
+    if "facts" in facts and isinstance(facts["facts"], dict):
+        facts = facts["facts"]
     rev, rev_prior, rev_end = _best_flow(facts, REVENUE_TAGS)
     ni, _, ni_end = _best_flow(facts, NET_INCOME_TAGS)
     ocf, _, ocf_end = _best_flow(facts, OCF_TAGS)
