@@ -149,7 +149,19 @@ def plain_verdict(n_dir, f_dir):
             "A new filing or a shift in options flow.")
 
 
-def filings_verdict(n_dir, late_filing=None, n_score=0):
+def _warning_count(narrative):
+    """How many filing reads point to caution (worth watching or worse)."""
+    n = 0
+    if _EXEC_RISK_BEAR.get((narrative.get("executive_risk_level") or "").lower(), 0):
+        n += 1
+    if _QUIET_BEAR.get((narrative.get("quiet_signal_level") or "").lower(), 0):
+        n += 1
+    if _LEADERSHIP.get((narrative.get("leadership_signal_label") or "").lower(), 0) < 0:
+        n += 1
+    return n
+
+
+def filings_verdict(n_dir, late_filing=None, warnings=0):
     """(lean, verdict, what_to_watch) when only SEC data is available."""
     if late_filing and not late_filing.get("report_filed_since"):
         return ("Watch",
@@ -161,18 +173,14 @@ def filings_verdict(n_dir, late_filing=None, n_score=0):
                 "Whether the next filing adds more of the same, or walks it back.")
     if n_dir == "Bullish":
         return ("Confident",
-                "The latest filing sounds more confident: steadier tone and less risk language than the last one.",
-                "Whether the next filing keeps the steadier tone.")
-    # Steady overall, but say which way it tilts so the badge never contradicts
-    # the signals listed under it.
-    if n_score < 0:
+                "The latest filing looks healthy: low executive risk, no quiet warning signs and a steady leadership tone.",
+                "Whether the next filing stays this clean.")
+    # Steady overall. Name any warning signs so the badge never contradicts
+    # the signals listed under it; never claim an upbeat tone we didn't measure.
+    if warnings:
         return ("Steady",
                 "Mostly steady, with a few warning signs in this filing. Not enough to call it cautious.",
                 "Whether those warning signs grow in the next filing. That would turn it cautious.")
-    if n_score > 0:
-        return ("Steady",
-                "Mostly steady, with a slightly more upbeat tone than the last filing.",
-                "Whether the next filing keeps the more confident tone.")
     return ("Steady",
             "No big change in tone from the company's last filing.",
             "New legal, debt or risk language in the next filing.")
@@ -309,11 +317,13 @@ def build_convergence(ticker: str, narrative: dict = None, late_filing: dict = N
 
     if not MARKET_DATA_ENABLED:
         result = score_convergence(narrative, None, {})
-        lean, verdict, watch = filings_verdict(result["narrative"]["direction"], late_filing, result["narrative"]["score"])
+        lean, verdict, watch = filings_verdict(result["narrative"]["direction"], late_filing, _warning_count(narrative))
         result.update({
             "lean": lean,
             "verdict": verdict,
             "what_would_confirm": watch,
+            "headline": verdict,
+            "convergence_status": lean,
             "setup": None,
             "playbook": [],
             "flow": {"direction": "Unavailable", "score": 0, "reasons": [],
