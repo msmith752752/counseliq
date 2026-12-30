@@ -13,7 +13,7 @@ from executive_risk_engine import calculate_executive_risk_score
 from market_brief_engine import generate_market_brief
 from stock_analysis_engine import build_stock_analysis
 from options_signals_engine import build_options_signals
-from convergence_engine import build_convergence, narrative_from_parts
+from convergence_engine import build_convergence, narrative_from_parts, tone_shift_from
 from config import MARKET_DATA_ENABLED
 from sec_financials_engine import build_company_snapshot
 from cache import cache_status
@@ -119,6 +119,7 @@ def get_company_brief(ticker: str):
             ticker,
             narrative_from_parts(ai_brief, quiet_signal_data, executive_risk),
             late_filing=sec_data.get("late_filing"),
+            tone_shift=tone_shift_from(sec_data),
         )
     except Exception as e:
         convergence = {"status": "error", "error": str(e)}

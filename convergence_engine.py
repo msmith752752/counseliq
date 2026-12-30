@@ -289,6 +289,18 @@ def score_convergence(narrative, options, stock=None):
     }
 
 
+TONE_SHIFT_WARNING = 10  # net extra risk/less confidence mentions that count as a warning sign
+
+
+def tone_shift_from(sec_data):
+    """Net shift toward caution between the two compared filings:
+    more risk mentions and fewer confidence mentions both push it up."""
+    comp = (sec_data or {}).get("filing_comparison") or {}
+    if not comp.get("comparison_available", True):
+        return 0
+    return int(comp.get("risk_language_delta") or 0) - int(comp.get("confidence_language_delta") or 0)
+
+
 def narrative_from_parts(ai_brief, quiet, risk):
     return {
         "executive_risk_level": (risk or {}).get("executive_risk_level"),
@@ -298,7 +310,8 @@ def narrative_from_parts(ai_brief, quiet, risk):
     }
 
 
-def build_convergence(ticker: str, narrative: dict = None, late_filing: dict = None) -> dict:
+def build_convergence(ticker: str, narrative: dict = None, late_filing: dict = None,
+                      tone_shift: int = 0) -> dict:
     """
     If `narrative` is passed (e.g. from /brief, which already ran the SEC
     pipeline), it's reused. Otherwise the SEC pipeline runs here.
@@ -311,13 +324,21 @@ def build_convergence(ticker: str, narrative: dict = None, late_filing: dict = N
             quiet = build_quiet_signals(ticker, sec_data, ai_brief)
             risk = calculate_executive_risk_score(ticker, sec_data, ai_brief, quiet)
             narrative = narrative_from_parts(ai_brief, quiet, risk)
+            tone_shift = tone_shift_from(sec_data)
             late_filing = late_filing or sec_data.get("late_filing")
         except Exception as e:
             return {"ticker": ticker, "status": "error", "error": f"Narrative analysis failed: {e}"}
 
     if not MARKET_DATA_ENABLED:
         result = score_convergence(narrative, None, {})
-        lean, verdict, watch = filings_verdict(result["narrative"]["direction"], late_filing, _warning_count(narrative))
+        n_dir = result["narrative"]["direction"]
+        warnings = _warning_count(narrative)
+        if tone_shift >= TONE_SHIFT_WARNING:
+            # The filing itself turned more cautious; never call it Confident.
+            warnings += 1
+            if n_dir == "Bullish":
+                n_dir = "Neutral"
+        lean, verdict, watch = filings_verdict(n_dir, late_filing, warnings)
         result.update({
             "lean": lean,
             "verdict": verdict,

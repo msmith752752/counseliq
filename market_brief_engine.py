@@ -6,7 +6,7 @@ from ai_engine import generate_executive_brief
 from quiet_signals_engine import build_quiet_signals
 from executive_risk_engine import calculate_executive_risk_score
 from institutional_positioning_engine import build_institutional_positioning_intelligence
-from convergence_engine import build_convergence
+from convergence_engine import build_convergence, tone_shift_from
 
 
 DEFAULT_BRIEF_TICKERS = ["AAPL", "NVDA", "MSFT", "JPM", "AMZN"]
@@ -65,6 +65,7 @@ def _safe_get_company_intelligence(ticker: str):
             "previous_comparable_filing": sec_data.get("previous_comparable_filing"),
             "filing_changes": sec_data.get("notable_changes", []),
             "late_filing": sec_data.get("late_filing"),
+            "tone_shift": tone_shift_from(sec_data),
 
             "executive_risk_score": executive_risk["executive_risk_score"],
             "executive_risk_level": executive_risk["executive_risk_level"],
@@ -110,7 +111,8 @@ def _attach_convergence(brief: dict) -> None:
             "quiet_signal_level": brief.get("quiet_signal_level"),
             "leadership_signal_label": brief.get("leadership_signal_label"),
         }
-        c = build_convergence(brief["ticker"], narrative, late_filing=brief.get("late_filing"))
+        c = build_convergence(brief["ticker"], narrative, late_filing=brief.get("late_filing"),
+                              tone_shift=brief.get("tone_shift") or 0)
         brief["convergence"] = {
             "status": c.get("status"),
             "lean": c.get("lean"),
